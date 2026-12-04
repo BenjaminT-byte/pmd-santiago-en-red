@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Cobertura y conectividad de la Red Metropolitana de Movilidad de Santiago. Análisis GTFS + PostGIS + Neo4j.">
+  <title>Santiago en Red · PMD</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <circle cx="16" cy="16" r="13" stroke="currentColor" stroke-width="2"/>
+            <path d="M6 18h20M10 8l6 8 6-8M16 16v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="10" cy="18" r="2" fill="currentColor"/>
+            <circle cx="22" cy="18" r="2" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Santiago en Red</h1>
+          <p>Cobertura y conectividad de la Red Metropolitana de Movilidad</p>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <span class="badge" id="feedBadge">Feed GTFS</span>
+        <span class="badge ghost" id="generatedBadge">Generando…</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn ghost" id="btnCenter" title="Centrar mapa en Santiago">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v3m0 12v3M3 12h3m12 0h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/></svg>
+          Centrar
+        </button>
+        <button class="btn" id="btnMethod" title="Ver metodología">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 4h11l3 3v13H5V4Z" stroke="currentColor" stroke-width="1.8"/><path d="M9 9h6M9 13h6M9 17h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          Metodología
+        </button>
+      </div>
+    </header>
+
+    <aside class="sidebar">
+      <nav class="tabs" id="tabs" aria-label="Secciones del análisis">
+        <button class="tab active" data-tab="resumen">Resumen</button>
+        <button class="tab" data-tab="zonas">Zonas</button>
+        <button class="tab" data-tab="paraderos">Paraderos</button>
+        <button class="tab" data-tab="comunas">Comunas</button>
+        <button class="tab" data-tab="rutas">Rutas</button>
+        <button class="tab" data-tab="comparacion">Comparación</button>
+        <button class="tab" data-tab="metodologia">Método</button>
+      </nav>
+
+      <div class="panels" id="panels">
+        <!-- RESUMEN -->
+        <section class="panel active" id="panel-resumen">
+          <div class="panel-head">
+            <div>
+              <h2>Panorama de la red</h2>
+              <p>Indicadores del feed vigente y de la cobertura territorial.</p>
+            </div>
+            <span class="pill live">GTFS estático</span>
+          </div>
+
+          <div class="kpi-grid" id="kpiGrid">
+            <div class="kpi"><span class="kpi-label">Paraderos</span><strong id="kpiStops">—</strong><small>puntos con coordenadas</small></div>
+            <div class="kpi"><span class="kpi-label">Rutas</span><strong id="kpiRoutes">—</strong><small>recorridos activos</small></div>
+            <div class="kpi"><span class="kpi-label">Viajes/día</span><strong id="kpiTrips">—</strong><small>miércoles representativo</small></div>
+            <div class="kpi"><span class="kpi-label">Cobertura 400 m</span><strong id="kpiCoverage">—</strong><small>del área analizada</small></div>
+          </div>
+
+          <div class="callout" id="summaryCallout">
+            <strong>¿Qué mira este tablero?</strong>
+            <p>Combina la ubicación de los paraderos (PostGIS) con la centralidad del grafo de viajes (Neo4j) para detectar zonas y paraderos críticos.</p>
+          </div>
+
+          <div class="section-title">
+            <h3>Zonas más desconectadas</h3>
+            <button class="link" data-goto="zonas">Ver todas</button>
+          </div>
+          <div class="mini-list" id="topZonesMini"></div>
+
+          <div class="section-title">
+            <h3>Paraderos críticos</h3>
+            <button class="link" data-goto="paraderos">Ver todos</button>
+          </div>
+          <div class="mini-list" id="topStopsMini"></div>
+
+          <div class="section-title">
+            <h3>Distribución del índice</h3>
+          </div>
+          <div class="histogram" id="histogram"></div>
+          <p class="hint">0 = zona bien conectada · 100 = zona muy desconectada. Cada barra agrupa celdas de 500 m.</p>
+        </section>
+
+        <!-- ZONAS -->
+        <section class="panel" id="panel-zonas">
+          <div class="panel-head">
+            <div>
+              <h2>Zonas desconectadas</h2>
+              <p>Grilla de 500 m priorizada por el índice de desconexión.</p>
+            </div>
+          </div>
+
+          <div class="control">
+            <label for="scoreRange">Score mínimo <span id="scoreValue">0</span></label>
+            <input type="range" id="scoreRange" min="0" max="100" step="5" value="0">
+          </div>
+
+          <div class="control">
+            <label for="zoneMetric">Colorear por</label>
+            <select id="zoneMetric">
+              <option value="score">Índice de desconexión</option>
+              <option value="nearest_stop_m">Distancia al paradero más cercano</option>
+              <option value="route_count">Diversidad de rutas (inversa)</option>
+              <option value="hospital_m">Distancia a hospitales</option>
+            </select>
+          </div>
+
+          <label class="switch-row">
+            <input type="checkbox" id="onlyNo400" checked>
+            <span>Solo celdas sin cobertura a 400 m</span>
+          </label>
+
+          <div class="callout small">
+            <strong>Fórmula del índice</strong>
+            <p>40% acceso a paraderos · 20% densidad · 15% diversidad de rutas · 10% frecuencia · 10% centralidad · 5% hospitales.</p>
+          </div>
+
+          <div class="section-title">
+            <h3>Ranking de zonas</h3>
+            <span class="count" id="zoneCount">—</span>
+          </div>
+          <div class="zone-list" id="zoneList"></div>
+        </section>
+
+        <!-- PARADEROS -->
+        <section class="panel" id="panel-paraderos">
+          <div class="panel-head">
+            <div>
+              <h2>Paraderos</h2>
+              <p>Busca un paradero y revisa su centralidad, rutas y acceso a hospitales.</p>
+            </div>
+          </div>
+
+          <div class="control">
+            <label for="stopSearch">Buscar por nombre, código o comuna</label>
+            <input type="search" id="stopSearch" placeholder="Ej.: Macul, PD1641, Plaza Italia…" autocomplete="off">
+          </div>
+
+          <div class="control">
+            <label for="stopSort">Ordenar por</label>
+            <select id="stopSort">
+              <option value="criticality">Criticidad (centralidad + hospital)</option>
+              <option value="pagerank">Centralidad (PageRank)</option>
+              <option value="hospital">Distancia a hospital</option>
+              <option value="routes">Cantidad de rutas</option>
+              <option value="trips">Viajes por día</option>
+            </select>
+          </div>
+
+          <div class="section-title">
+            <h3>Resultados</h3>
+            <span class="count" id="stopCount">—</span>
+          </div>
+          <div class="stop-list" id="stopList"></div>
+        </section>
+
+        <!-- COMUNAS -->
+        <section class="panel" id="panel-comunas">
+          <div class="panel-head">
+            <div>
+              <h2>Comunas</h2>
+              <p>Densidad de paraderos, rutas y brecha de cobertura territorial.</p>
+            </div>
+          </div>
+          <div class="callout small">
+            <strong>Cómo leerla</strong>
+            <p>La densidad usa paraderos por km². La brecha indica el porcentaje de las celdas analizadas de la comuna (a ≤4 km de un paradero) que queda a más de 400 m de uno. Las comunas sin celdas analizadas se muestran como “sin datos”.</p>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="communeTable">
+              <thead>
+                <tr>
+                  <th>Comuna</th>
+                  <th>Paraderos</th>
+                  <th>Rutas</th>
+                  <th>Densidad</th>
+                  <th>Celdas sin 400 m</th>
+                  <th>Desconexión</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- RUTAS -->
+        <section class="panel" id="panel-rutas">
+          <div class="panel-head">
+            <div>
+              <h2>Rutas y comunidades</h2>
+              <p>Clusters de recorridos que comparten paraderos (Louvain sobre la proyección ruta → ruta).</p>
+            </div>
+          </div>
+          <div class="control">
+            <label for="routeSelect">Destacar una ruta</label>
+            <select id="routeSelect"><option value="">Todas las rutas</option></select>
+          </div>
+          <div class="callout small">
+            <strong>¿Qué es una comunidad de rutas?</strong>
+            <p>Un grupo de recorridos que comparten muchos paraderos entre sí. Sirve para detectar redundancia y corredores con oferta concentrada.</p>
+          </div>
+          <div class="section-title">
+            <h3>Comunidades detectadas</h3>
+            <span class="count" id="communityCount">—</span>
+          </div>
+          <div class="community-list" id="communityList"></div>
+        </section>
+
+        <!-- COMPARACIÓN -->
+        <section class="panel" id="panel-comparacion">
+          <div class="panel-head">
+            <div>
+              <h2>Comparación de feeds</h2>
+              <p>Feed vigente (14-11-2026) vs. feed del 29-08-2026.</p>
+            </div>
+          </div>
+          <div class="kpi-grid compact" id="diffKpis">
+            <div class="kpi"><span class="kpi-label">Paraderos eliminados</span><strong id="diffRemoved">—</strong></div>
+            <div class="kpi"><span class="kpi-label">Paraderos nuevos</span><strong id="diffAdded">—</strong></div>
+            <div class="kpi"><span class="kpi-label">Perdieron rutas</span><strong id="diffLostRoutes">—</strong></div>
+            <div class="kpi"><span class="kpi-label">Rutas modificadas</span><strong id="diffChangedRoutes">—</strong></div>
+          </div>
+          <div class="callout small">
+            <strong>Lectura</strong>
+            <p>Un paradero puede desaparecer del feed o mantenerse y perder rutas directas. La frecuencia perdida se aproxima con los viajes/día del feed anterior.</p>
+          </div>
+          <div class="section-title"><h3>Paraderos eliminados con más frecuencia</h3></div>
+          <div class="diff-list" id="removedStopsList"></div>
+          <div class="section-title"><h3>Paraderos que perdieron rutas directas</h3></div>
+          <div class="diff-list" id="changedStopsList"></div>
+          <div class="section-title"><h3>Rutas eliminadas</h3></div>
+          <div class="diff-list" id="removedRoutesList"></div>
+          <button class="btn wide" id="btnLostLayer">Mostrar paraderos perdidos en el mapa</button>
+        </section>
+
+        <!-- METODOLOGÍA -->
+        <section class="panel" id="panel-metodologia">
+          <div class="panel-head">
+            <div>
+              <h2>Metodología</h2>
+              <p>Datos, familias integradas y construcción del índice.</p>
+            </div>
+          </div>
+
+          <div class="method-block">
+            <h3>1. Datos</h3>
+            <p>Feed GTFS estático del DTPM (14-11-2026) y feed histórico del 29-08-2026. Se usan <strong>stops.txt</strong>, <strong>routes.txt</strong>, <strong>trips.txt</strong>, <strong>stop_times.txt</strong>, <strong>shapes.txt</strong> y <strong>calendar.txt</strong>.</p>
+            <p>Comunas: GeoJSON de Chile. Hospitales: establecimientos vigentes DEIS-MINSAL con coordenadas.</p>
+          </div>
+
+          <div class="method-block">
+            <h3>2. Familia geoespacial (PostGIS)</h3>
+            <p>Paraderos como <code>POINT</code>, recorridos como <code>MULTILINESTRING</code> y zonas como <code>POLYGON</code> en SRID 4326. Las distancias se calculan en UTM 19S y se validan con <code>geography</code> en PostGIS.</p>
+          </div>
+
+          <div class="method-block">
+            <h3>3. Familia de grafos (Neo4j)</h3>
+            <p>Nodos <code>Stop</code> y <code>Route</code>; relaciones <code>NEXT</code> (paradero → paradero en un viaje), <code>STOPS_AT</code> (ruta → paradero), <code>TRANSFER</code> (≤300 m) e <code>IN_COMMUNE</code> / <code>IN_ZONE</code>.</p>
+            <p>Centralidad: grado, PageRank ponderado por viajes y betweenness aproximado. Comunidades: Louvain sobre el grafo no dirigido y sobre la proyección ruta → ruta.</p>
+          </div>
+
+          <div class="method-block">
+            <h3>4. Índice de desconexión</h3>
+            <p>Para cada celda de 500 m se calculan seis componentes normalizadas entre 0 y 1:</p>
+            <ul>
+              <li><strong>Acceso (40%)</strong>: distancia al paradero más cercano / 1.500 m.</li>
+              <li><strong>Densidad (20%)</strong>: 1 − paraderos en la celda / 8.</li>
+              <li><strong>Diversidad (15%)</strong>: 1 − rutas distintas / 10.</li>
+              <li><strong>Frecuencia (10%)</strong>: 1 − viajes/día / 500.</li>
+              <li><strong>Centralidad (10%)</strong>: 1 − PageRank promedio / p95.</li>
+              <li><strong>Hospitales (5%)</strong>: distancia al hospital más cercano / 5.000 m.</li>
+            </ul>
+            <p>El resultado se escala a 0–100. Las celdas se restringen a la Región Metropolitana y a menos de 4 km de algún paradero.</p>
+          </div>
+
+          <div class="method-block">
+            <h3>5. Limitaciones</h3>
+            <ul>
+              <li>El GTFS es estático: no hay frecuencias reales ni retrasos.</li>
+              <li>La cobertura es geométrica (distancia euclidiana), no caminabilidad por vereda.</li>
+              <li>La comparación de feeds usa dos fechas distintas; los cambios pueden deberse a ajustes operacionales y no solo a desvíos.</li>
+              <li>Los hospitales son establecimientos hospitalarios vigentes; no se pondera por capacidad.</li>
+            </ul>
+          </div>
+
+          <div class="method-block">
+            <h3>6. Reproducibilidad</h3>
+            <p><code>python -m pmd download</code> · <code>python -m pmd build</code> · <code>python -m pmd serve</code></p>
+            <p>PostGIS y Neo4j: <code>docker compose up -d</code> y luego <code>python -m pmd postgis</code> / <code>python -m pmd neo4j</code>.</p>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <main class="map-wrap">
+      <div id="map" role="application" aria-label="Mapa de cobertura de paraderos"></div>
+
+      <div class="map-overlay map-title" id="mapTitle">
+        <span class="eyebrow">Capa activa</span>
+        <strong>Zonas de desconexión</strong>
+        <span class="muted" id="mapSubtitle">Score 0–100 · celdas de 500 m</span>
+      </div>
+
+      <div class="map-overlay map-controls">
+        <div class="controls-head">
+          <span>Capas</span>
+          <button class="icon-btn" id="toggleControls" aria-label="Contraer capas">−</button>
+        </div>
+        <div class="controls-body" id="controlsBody">
+          <label class="switch-row"><input type="checkbox" id="toggleZones" checked><span><i class="dot" style="--dot:#ef4444"></i> Zonas</span></label>
+          <label class="switch-row"><input type="checkbox" id="toggleStops"><span><i class="dot" style="--dot:#22d3ee"></i> Paraderos</span></label>
+          <label class="switch-row"><input type="checkbox" id="toggleHospitals" checked><span><i class="dot" style="--dot:#f43f5e"></i> Hospitales</span></label>
+          <label class="switch-row"><input type="checkbox" id="toggleCommunes"><span><i class="dot" style="--dot:#64748b"></i> Comunas</span></label>
+          <label class="switch-row"><input type="checkbox" id="toggleRoutes"><span><i class="dot" style="--dot:#a78bfa"></i> Rutas</span></label>
+          <label class="switch-row"><input type="checkbox" id="toggleLost"><span><i class="dot" style="--dot:#fb7185"></i> Perdidos</span></label>
+          <div class="control compact">
+            <label for="basemap">Fondo</label>
+            <select id="basemap">
+              <option value="dark">Oscuro</option>
+              <option value="light">Claro</option>
+              <option value="osm">Humanitario</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="map-overlay map-legend" id="legend">
+        <div class="legend-head">Índice de desconexión</div>
+        <div class="legend-scale">
+          <span style="--c:#10b981"></span><span style="--c:#84cc16"></span><span style="--c:#f59e0b"></span><span style="--c:#f97316"></span><span style="--c:#ef4444"></span>
+        </div>
+        <div class="legend-labels"><span>0</span><span>20</span><span>40</span><span>60</span><span>80</span><span>100</span></div>
+        <div class="legend-row"><i class="legend-line"></i> Rutas</div>
+        <div class="legend-row"><i class="legend-hospital">✚</i> Hospital</div>
+      </div>
+
+      <aside class="detail-panel hidden" id="detailPanel" aria-live="polite">
+        <div class="detail-head">
+          <div>
+            <span class="eyebrow" id="detailEyebrow">Detalle</span>
+            <h2 id="detailTitle">—</h2>
+            <p id="detailSubtitle"></p>
+          </div>
+          <button class="icon-btn" id="closeDetail" aria-label="Cerrar detalle">×</button>
+        </div>
+        <div class="detail-body" id="detailBody"></div>
+      </aside>
+
+      <div class="loading" id="loading">
+        <div class="spinner"></div>
+        <strong>Cargando red de movilidad…</strong>
+        <span>Paraderos, rutas, zonas y hospitales</span>
+      </div>
+
+      <div class="toast hidden" id="toast"></div>
+    </main>
+  </div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

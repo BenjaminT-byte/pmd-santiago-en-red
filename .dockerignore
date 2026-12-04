@@ -1,0 +1,23 @@
+# Contexto de build de Docker
+.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.git/
+.gitignore
+.env
+
+# Datos y artefactos: se generan o se montan como volúmenes.
+data/
+web/data/
+
+# Documentos y binarios que no necesita la imagen.
+*.docx
+doc_text.txt
+docs/*.jpeg
+*.zip
+
+# Sistema
+.DS_Store
+Thumbs.db

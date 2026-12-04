@@ -1,0 +1,125 @@
+name: santiago-en-red
+
+# ---------------------------------------------------------------------------
+# Plantillas compartidas
+# ---------------------------------------------------------------------------
+x-app-image: &app-image
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: santiago-en-red:latest
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://pmd:pmd@postgis:5432/pmd
+  NEO4J_URI: bolt://neo4j:7687
+  NEO4J_USER: neo4j
+  NEO4J_PASSWORD: pmdpassword
+  NEO4J_DATABASE: neo4j
+
+x-app-volumes: &app-volumes
+  - ./data:/app/data
+  - ./web/data:/app/web/data
+
+services:
+  # -------------------------------------------------------------------------
+  # Dashboard + API (Python/FastAPI/Leaflet)
+  # -------------------------------------------------------------------------
+  app:
+    <<: *app-image
+    container_name: pmd-app
+    command: ["sh", "/app/scripts/docker-entrypoint.sh"]
+    ports:
+      - "${PMD_PORT:-8000}:8000"
+    environment:
+      <<: *app-env
+      PMD_AUTO_BUILD: "${PMD_AUTO_BUILD:-1}"
+      PMD_PORT: "8000"
+      PMD_BETWEENNESS_SAMPLES: "${PMD_BETWEENNESS_SAMPLES:-120}"
+    volumes: *app-volumes
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 300s
+    restart: unless-stopped
+
+  # -------------------------------------------------------------------------
+  # Pipeline manual: descarga datos y reconstruye los artefactos
+  #   docker compose run --rm pipeline
+  # -------------------------------------------------------------------------
+  pipeline:
+    <<: *app-image
+    profiles: ["tools"]
+    command: ["sh", "-c", "python -m pmd download && python -m pmd build"]
+    environment:
+      PMD_BETWEENNESS_SAMPLES: "${PMD_BETWEENNESS_SAMPLES:-120}"
+    volumes: *app-volumes
+
+  # -------------------------------------------------------------------------
+  # Carga de resultados en PostGIS y Neo4j
+  #   docker compose run --rm loader
+  # -------------------------------------------------------------------------
+  loader:
+    <<: *app-image
+    profiles: ["tools"]
+    command: ["sh", "-c", "python -m pmd postgis && python -m pmd neo4j"]
+    environment:
+      <<: *app-env
+    volumes: *app-volumes
+    depends_on:
+      postgis:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+
+  # -------------------------------------------------------------------------
+  # Bases de datos (opcionales para el dashboard, necesarias para el loader)
+  # -------------------------------------------------------------------------
+  postgis:
+    image: postgis/postgis:16-3.4
+    container_name: pmd-postgis
+    environment:
+      POSTGRES_DB: pmd
+      POSTGRES_USER: pmd
+      POSTGRES_PASSWORD: pmd
+    ports:
+      - "${PMD_POSTGIS_PORT:-5432}:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pmd -d pmd"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  neo4j:
+    image: neo4j:5.26-community
+    container_name: pmd-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/pmdpassword
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1G
+    ports:
+      - "${PMD_NEO4J_HTTP_PORT:-7474}:7474"
+      - "${PMD_NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "cypher-shell -u neo4j -p pmdpassword 'RETURN 1' > /dev/null 2>&1 || exit 1",
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  postgis_data:
+  neo4j_data:
+  neo4j_logs:

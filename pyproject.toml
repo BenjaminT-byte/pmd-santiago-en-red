@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pmd-santiago-en-red"
+version = "1.0.0"
+description = "Cobertura y conectividad de la Red Metropolitana de Movilidad con GTFS, PostGIS y Neo4j"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [
+  { name = "Diego Peña" },
+  { name = "Benjamín Tello" },
+]
+dependencies = [
+  "pandas>=2.2",
+  "numpy>=2.0",
+  "scipy>=1.13",
+  "networkx>=3.3",
+  "shapely>=2.0",
+  "pyproj>=3.6",
+  "geopandas>=1.0",
+  "pyarrow>=17",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "python-dotenv>=1.0",
+  "tqdm>=4.66",
+  "requests>=2.32",
+  "psycopg[binary]>=3.2",
+  "neo4j>=5.25",
+]
+
+[project.scripts]
+pmd = "pmd.cli:main"
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "httpx>=0.27",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

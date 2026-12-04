@@ -1,0 +1,26 @@
+# Normaliza finales de línea entre Windows, macOS y Linux.
+* text=auto
+
+# Scripts y configuración que deben conservar LF (Docker/Linux).
+*.sh text eol=lf
+Dockerfile text eol=lf
+docker-compose.yml text eol=lf
+*.py text eol=lf
+*.sql text eol=lf
+*.cypher text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.geojson text eol=lf
+.env.example text eol=lf
+
+# PowerShell usa CRLF de forma convencional.
+*.ps1 text eol=crlf
+
+# Binarios
+*.jpeg binary
+*.jpg binary
+*.png binary
+*.docx binary
+*.zip binary
