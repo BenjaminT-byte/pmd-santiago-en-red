@@ -46,7 +46,7 @@ services:
 
   # -------------------------------------------------------------------------
   # Pipeline manual: descarga datos y reconstruye los artefactos
-  #   docker compose run --rm pipeline
+  #   docker compose --profile tools run --rm pipeline
   # -------------------------------------------------------------------------
   pipeline:
     <<: *app-image
@@ -58,7 +58,7 @@ services:
 
   # -------------------------------------------------------------------------
   # Carga de resultados en PostGIS y Neo4j
-  #   docker compose run --rm loader
+  #   docker compose --profile tools run --rm loader
   # -------------------------------------------------------------------------
   loader:
     <<: *app-image

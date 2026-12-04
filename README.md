@@ -44,7 +44,8 @@ docker compose up -d --build
 ```
 
 Abrir <http://localhost:8000>. La primera vez el contenedor descarga los datos y
-genera los artefactos automáticamente. Ver [Docker](#docker-proyecto-completo).
+genera los artefactos automáticamente. Ver
+[reproducir con Docker](#reproducir-con-docker-recomendado).
 
 ### Sin Docker (Windows PowerShell)
 
@@ -238,29 +239,49 @@ Documentación interactiva: <http://localhost:8000/docs>.
 
 ---
 
-## Docker (proyecto completo)
+## Reproducir con Docker (recomendado)
 
-El proyecto puede ejecutarse entero con Docker Compose: dashboard, API, PostGIS
-y Neo4j, sin instalar Python ni dependencias en el host.
+Todo el proyecto —pipeline, dashboard, API, PostGIS y Neo4j— corre con Docker
+Compose. No necesitas instalar Python ni dependencias en el host.
+
+### Requisitos
+
+- **Docker Desktop** con Docker Compose v2 (probado con Docker 29 y Compose v5).
+- **Git** para clonar el repositorio.
+- ~1,5 GB de disco y conexión a internet la primera vez.
+
+### 1. Clonar el repositorio
 
 ```powershell
-# Construir y levantar dashboard + API + PostGIS + Neo4j
-docker compose up -d --build
-
-# Estado y logs
-docker compose ps
-docker compose logs -f app
+git clone https://github.com/BenjaminT-byte/pmd-santiago-en-red.git
+cd pmd-santiago-en-red
 ```
 
-El dashboard queda en <http://localhost:8000> y la documentación de la API en
-<http://localhost:8000/docs>.
+### 2. (Opcional) ajustar puertos
 
-La primera vez, el contenedor `app` descarga el GTFS y ejecuta el pipeline
-automáticamente si no encuentra `web/data/summary.json` (puede tardar unos
-minutos). Los datos y artefactos se guardan en `./data` y `./web/data` mediante
-volúmenes, por lo que sobreviven a reinicios y quedan visibles en el host.
+Copia el archivo de ejemplo sólo si necesitas cambiar los puertos por defecto
+(8000, 5432, 7474 y 7687):
 
-### Servicios
+```powershell
+Copy-Item .env.example .env
+```
+
+Edita `.env` si algún puerto está ocupado:
+
+```text
+PMD_PORT=8000
+PMD_POSTGIS_PORT=5432
+PMD_NEO4J_HTTP_PORT=7474
+PMD_NEO4J_BOLT_PORT=7687
+```
+
+### 3. Construir y levantar el stack
+
+```powershell
+docker compose up -d --build
+```
+
+Esto construye la imagen `santiago-en-red:latest` y levanta:
 
 | Servicio | Rol | Puerto host |
 |---|---|---|
@@ -268,20 +289,82 @@ volúmenes, por lo que sobreviven a reinicios y quedan visibles en el host.
 | `postgis` | PostgreSQL 16 + PostGIS 3.4 | 5432 |
 | `neo4j` | Neo4j 5.26 Community | 7474 / 7687 |
 
-### Comandos útiles
+### 4. Verificar que quedó arriba
 
 ```powershell
-# Reconstruir artefactos sin reiniciar el dashboard
+docker compose ps
+docker compose logs -f app
+```
+
+Debes ver `pmd-app ... (healthy)`. Luego abre:
+
+- Dashboard: <http://localhost:8000>
+- API docs: <http://localhost:8000/docs>
+- Healthcheck: <http://localhost:8000/api/health>
+- Neo4j Browser: <http://localhost:7474> (`neo4j` / `pmdpassword`)
+
+### 5. Primera ejecución: datos y artefactos
+
+Si `web/data/summary.json` no existe, el contenedor `app` ejecuta
+automáticamente:
+
+```text
+python -m pmd download   # ~200 MB de GTFS y capas de referencia
+python -m pmd build      # grilla, grafo, índice y exportaciones
+```
+
+Esto puede tardar unos minutos la primera vez. Los datos quedan en `./data` y
+los artefactos en `./web/data` (volúmenes montados en el host), por lo que los
+siguientes arranques son inmediatos. Para seguir el progreso:
+
+```powershell
+docker compose logs -f app
+```
+
+### 6. Reconstruir artefactos o recargar las bases
+
+```powershell
+# Volver a ejecutar el pipeline (descarga sólo si falta)
 docker compose --profile tools run --rm pipeline
 
 # Cargar resultados en PostGIS y Neo4j
 docker compose --profile tools run --rm loader
+```
 
-# Detener todo (conserva los volúmenes)
+El loader crea el esquema y carga paraderos, rutas, zonas, comunas, hospitales,
+aristas y transbordos. Al final imprime consultas de ejemplo.
+
+### 7. Comprobar las cargas
+
+```powershell
+# PostGIS
+docker exec pmd-postgis psql -U pmd -d pmd -c "SELECT count(*) AS paraderos FROM stops;"
+
+# Neo4j
+docker exec pmd-neo4j cypher-shell -u neo4j -p pmdpassword "MATCH (s:Stop) RETURN count(s) AS paraderos;"
+```
+
+### 8. Detener el stack
+
+```powershell
+# Detener contenedores (conserva datos y artefactos)
 docker compose down
 
-# Detener y borrar también los datos de las bases
+# Detener y borrar también los volúmenes de PostGIS/Neo4j
 docker compose down -v
+```
+
+> `docker compose down -v` **no** borra `./data` ni `./web/data`. Para forzar una
+> descarga y build desde cero, elimina esas carpetas y vuelve a levantar el stack.
+
+### Atajos con PowerShell
+
+```powershell
+.\scripts\docker.ps1 -Action up        # construir y levantar
+.\scripts\docker.ps1 -Action logs      # seguir logs del dashboard
+.\scripts\docker.ps1 -Action pipeline  # reconstruir artefactos
+.\scripts\docker.ps1 -Action loader    # cargar PostGIS + Neo4j
+.\scripts\docker.ps1 -Action down      # detener
 ```
 
 ### Variables de entorno
@@ -313,9 +396,9 @@ Archivos de análisis:
 - `sql/01_schema.sql`, `sql/02_indexes.sql`, `sql/03_analysis.sql`
 - `cypher/01_constraints.cypher`, `cypher/02_analysis.cypher`
 
-### Ejecutar PostGIS/Neo4j sin contenedor de aplicación
+### Ejecutar sólo las bases y usar el entorno local
 
-Si prefieres usar el entorno local y sólo las bases en Docker:
+Si prefieres usar Python en el host y sólo las bases en Docker:
 
 ```powershell
 docker compose up -d postgis neo4j
@@ -417,6 +500,10 @@ de feeds, exportación y endpoints de la API.
 | El mapa aparece sin datos | Verificar que `web/data/` tenga los GeoJSON y recargar |
 | Las teselas no cargan | Revisar conexión; el dashboard funciona sin fondo |
 | Docker no conecta | Abrir Docker Desktop y esperar el daemon; luego `docker compose up -d` |
+| `port is already allocated` | Cambiar el puerto en `.env` (`PMD_PORT`, `PMD_POSTGIS_PORT`, etc.) |
+| `pmd-app` no llega a `healthy` | `docker compose logs app`; la primera vez tarda por la descarga del GTFS |
+| El dashboard abre vacío con Docker | Esperar a que termine el build inicial o correr `docker compose --profile tools run --rm pipeline` |
+| `loader` falla al conectar | Esperar a que `postgis` y `neo4j` estén `healthy` (`docker compose ps`) |
 | `pip install -e .` advierte por README | Ya resuelto con este archivo |
 
 ---

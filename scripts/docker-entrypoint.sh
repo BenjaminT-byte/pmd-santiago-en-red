@@ -18,7 +18,7 @@ fi
 if [ ! -f web/data/summary.json ]; then
     echo "[PMD] ADVERTENCIA: falta web/data/summary.json."
     echo "[PMD] El dashboard arrancará, pero la API responderá 503."
-    echo "[PMD] Ejecuta: docker compose run --rm pipeline"
+    echo "[PMD] Ejecuta: docker compose --profile tools run --rm pipeline"
 fi
 
 exec python -m pmd serve --host 0.0.0.0 --port "$PORT"
