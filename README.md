@@ -218,6 +218,20 @@ El mapa parte mostrando sólo celdas **sin cobertura a 400 m** para evitar satur
 La capa de paraderos se activa al entrar en la pestaña **Paraderos** o al seleccionar
 un paradero. El fondo oscuro usa teselas OSM con filtro CSS, sin API key.
 
+### Presentación
+
+La presentación del proyecto está en
+[`docs/presentacion_santiago_en_red.pptx`](docs/presentacion_santiago_en_red.pptx)
+(21 diapositivas, 16:9, con notas del expositor). Incluye contexto, metodología,
+resultados, PostGIS/Neo4j, reproducibilidad y conclusiones.
+
+Para regenerarla:
+
+```powershell
+pip install -e ".[dev]"
+python scripts/build_presentacion.py
+```
+
 ---
 
 ## API
@@ -436,12 +450,13 @@ Proyecto PMD/
 │   └── data/            Salidas generadas (gitignored)
 ├── sql/                 Esquema y consultas PostGIS
 ├── cypher/              Constraints y consultas Neo4j
-├── scripts/             Automatización PowerShell + entrypoint Docker
+├── scripts/             Automatización PowerShell, Docker y presentación
 ├── tests/               Pruebas unitarias
 ├── docs/
 │   ├── metodologia.md   Metodología detallada
 │   ├── informe.md       Informe de resultados
-│   └── guia-presentacion.md  Guía para exponer el proyecto
+│   ├── guia-presentacion.md  Guía para exponer el proyecto
+│   └── presentacion_santiago_en_red.pptx  Presentación (21 diapositivas)
 ├── data/raw/            Insumos descargados (gitignored)
 ├── Dockerfile           Imagen del pipeline + dashboard
 ├── .dockerignore
@@ -472,8 +487,9 @@ Proyecto PMD/
 - **Comparación:** diferencias de `stop_id`, rutas por paradero y rutas por feed.
 
 Detalle completo en [`docs/metodologia.md`](docs/metodologia.md), resultados en
-[`docs/informe.md`](docs/informe.md) y guía para exponer en
-[`docs/guia-presentacion.md`](docs/guia-presentacion.md).
+[`docs/informe.md`](docs/informe.md), guía para exponer en
+[`docs/guia-presentacion.md`](docs/guia-presentacion.md) y presentación en
+[`docs/presentacion_santiago_en_red.pptx`](docs/presentacion_santiago_en_red.pptx).
 
 ---
 
